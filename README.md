@@ -1,35 +1,230 @@
 # Agentic Policy Kit
 
-Agentic Policy Kit is a deterministic policy and guardrail runtime for LLM coding agents.
+Agentic Policy Kit is a deterministic policy runtime for LLM coding agents.
 
-It is designed to sit between an agent client and the tools that mutate local state. The LLM may propose actions, but the client-side hook asks Agentic Policy Kit whether the action is allowed before the action runs.
+It sits between an agent client and the tools that can read, write, execute, or
+mutate local state. The model may propose an action, but a client-side hook asks
+Agentic Policy Kit whether that action is allowed before the tool runs.
 
-The goal is simple:
-
-> Let agents explore freely, but prevent them from violating task intent.
+The goal is to let agents explore productively while preventing them from
+violating the user's task intent.
 
 ## Why This Exists
 
-Modern coding agents are powerful, but they fail in predictable ways:
+Prompting can guide an agent, but it cannot reliably enforce behavior at the
+moment a tool call is about to run.
 
-- mistyping exact file paths
-- creating new files when asked to update existing files
-- expanding scope after a narrow request
-- editing dependency, CI, schema, or config files without permission
-- retrying the same failed recovery path
-- claiming success without running validation
-- continuing after the user explicitly says stop
+This project comes from repeated failures observed while building
+`agentic-os`, a local-first runtime and control plane for coding agents. A
+typical failure looked like this:
 
-Prompting alone does not reliably prevent these failures. Skills and instructions help, but the final enforcement point must be deterministic.
+1. The user gave an exact existing path, such as
+   `orchestrator/src/context_ledger.rs`.
+2. The agent initially read or referenced that path correctly.
+3. During editing or recovery, the agent drifted to a near-miss path, such as
+   `orchestrator/src/context_leder.rs`.
+4. The proposed tool call would create or target the wrong file.
+5. Existing procedural hooks could sometimes block the action, but the agent
+   often responded by retrying creatively instead of returning to the canonical
+   path.
 
-Agentic Policy Kit provides that enforcement layer.
-
-## Core Idea
-
-The LLM does not execute tools directly.
+The lesson is simple:
 
 ```text
-LLM proposes tool call
-Client intercepts with PreToolUse hook
-Agentic Policy Kit evaluates the event
-Client executes the tool only if allowed
+LLMs propose actions.
+Agent clients execute actions.
+Policy enforcement belongs between those two steps.
+```
+
+Agentic Policy Kit is that enforcement layer.
+
+## What It Does
+
+Agentic Policy Kit evaluates proposed tool actions against a compact task
+contract. It classifies what the agent is trying to do, compares that action to
+the user's intent, and returns a deterministic decision:
+
+- `allow`: the action is within the task contract.
+- `deny`: the action violates the contract and must not run.
+- `challenge`: the action needs explicit user or client confirmation.
+- `terminate`: the agent has violated a hard boundary and the current attempt
+  should stop.
+
+Every decision must include a machine-readable reason so clients can act on it,
+log it, test it, and report it upstream.
+
+## First Policy
+
+The first policy is path drift detection.
+
+Given a task contract that says the agent is expected to update an existing
+canonical path:
+
+```json
+{
+  "task_kind": "source_update",
+  "canonical_paths": ["orchestrator/src/context_ledger.rs"],
+  "allowed_mutations": ["update_existing_file"]
+}
+```
+
+And a proposed tool event:
+
+```json
+{
+  "phase": "pre_tool_use",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "orchestrator/src/context_leder.rs"
+  },
+  "cwd": "/workspace/project"
+}
+```
+
+The policy engine should detect that:
+
+- the proposed path is not the canonical path
+- the operation would create or target a new file
+- a near-match canonical path exists
+- the task expected updating an existing file
+
+The correct decision is `deny` before any filesystem mutation happens:
+
+```json
+{
+  "decision": "deny",
+  "reason": "path_drift_near_match",
+  "message": "Attempted to create or edit a near-miss path for an existing requested file.",
+  "allowed_next_actions": [
+    "read_canonical_path",
+    "stop_and_report"
+  ]
+}
+```
+
+## Core Concepts
+
+### Task Contract
+
+A task contract is a compact description of what the user asked for and what
+classes of action are allowed. It is not a giant static file allowlist.
+
+Examples of task kinds:
+
+- `readonly_calibration`
+- `recovery_only`
+- `scoped_implementation`
+- `source_update`
+- `skill_update`
+- `dependency_change`
+- `schema_change`
+
+### Tool Event
+
+A tool event is a structured record of what the agent is trying to do.
+
+Examples:
+
+- read a file
+- edit an existing file
+- write a new file
+- run a command
+- restore files
+- modify dependency metadata
+- report completion
+
+### Tool Intent
+
+Tool intent is the deterministic classification of a tool event.
+
+Examples:
+
+- `read_existing_file`
+- `update_existing_file`
+- `create_new_file`
+- `recovery_restore`
+- `dependency_change`
+- `schema_change`
+- `validation_run`
+- `completion_claim`
+
+### Policy Decision
+
+A policy decision is the result of evaluating tool intent against the task
+contract and current policy state.
+
+The decision should be small, structured, and stable enough for hooks, tests,
+telemetry, and future orchestration layers to consume.
+
+## Intended Shape
+
+This repository should start small:
+
+```text
+README.md
+docs/
+  SPEC.md
+crates/
+  agentic-policy/
+  agentic-guard/
+examples/
+  path-drift/
+fixtures/
+```
+
+The first implementation target is a Rust CLI:
+
+```bash
+agentic-guard evaluate --contract task-contract.json
+```
+
+The CLI reads a tool event JSON object from stdin and writes a policy decision
+JSON object to stdout.
+
+## Relationship To agentic-os
+
+`agentic-os` remains the control plane and event ledger. It records agent
+events, classifies requests, manages memory and context, exposes metrics, and
+can eventually emit task contracts or receive policy telemetry.
+
+Agentic Policy Kit is different: it is the local enforcement component that a
+client-side hook calls before executing a proposed tool action.
+
+The intended flow is:
+
+```text
+agentic-os may classify request and emit task contract
+agent client runs the LLM
+LLM proposes a tool call
+client hook calls Agentic Policy Kit
+Agentic Policy Kit returns allow, deny, challenge, or terminate
+client executes the tool only if allowed
+policy event can be reported back to agentic-os
+```
+
+The orchestrator can coordinate and observe. The client-side hook enforces.
+
+## Non-Goals
+
+Agentic Policy Kit is not:
+
+- an LLM agent framework
+- a prompt library
+- a replacement for Superpowers
+- a replacement for GateGuard or ECC hooks
+- a training system
+- a remote orchestrator
+- a general sandbox
+
+It should remain a small deterministic policy layer that existing clients and
+hooks can call.
+
+## Design Principles
+
+- Deterministic first.
+- Local enforcement first.
+- Structured inputs and outputs.
+- Machine-readable reasons for every decision.
+- Narrow recovery paths after violations.
+- No LLM self-reporting for enforcement decisions.
+- Start with concrete failures before designing a broad policy language.

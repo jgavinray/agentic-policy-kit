@@ -1,0 +1,34 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Accidental local binaries
+/agentic-guard
+/agentic-policy
+
+# Coverage and profiling output
+/coverage/
+/tarpaulin-report.html
+*.profraw
+*.profdata
+
+# Logs and temporary files
+*.log
+/tmp/
+/.tmp/
+/.cache/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Keep Cargo.lock committed once this workspace is initialized. This project
+# will contain a CLI binary, so lockfile reproducibility matters.

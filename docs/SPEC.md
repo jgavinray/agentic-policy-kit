@@ -1,0 +1,288 @@
+# Agentic Policy Kit Initial Specification
+
+## Status
+
+This is the initial project specification. It defines the first useful slice of
+Agentic Policy Kit: a deterministic pre-tool policy evaluator for LLM coding
+agents, implemented as a Rust library plus a small CLI.
+
+The first policy is intentionally narrow: detect path drift before a proposed
+tool call can create or mutate the wrong file.
+
+## Problem
+
+LLM coding agents do not execute tools directly. They propose tool calls, and
+agent clients execute those calls.
+
+Prompt instructions can guide the model, but they cannot reliably enforce task
+boundaries at the moment a tool call is about to run. This creates a concrete
+failure mode:
+
+1. The user names an exact existing file, such as
+   `orchestrator/src/context_ledger.rs`.
+2. The agent initially uses the path correctly.
+3. During editing or recovery, the agent drifts to a near-miss path, such as
+   `orchestrator/src/context_leder.rs`.
+4. The client is about to execute a write or edit against the wrong path.
+
+The policy runtime exists to stop that action before filesystem mutation.
+
+## Goal
+
+Agentic Policy Kit should provide deterministic, local, hook-compatible policy
+evaluation for proposed agent tool actions.
+
+Given:
+
+- a task contract
+- a tool event
+- local filesystem facts needed by the policy
+
+It returns:
+
+- `allow`
+- `deny`
+- `challenge`
+- `terminate`
+
+Every decision must include a machine-readable reason.
+
+## Non-Goals
+
+Agentic Policy Kit is not:
+
+- an LLM agent framework
+- a prompt library
+- a remote orchestrator
+- a training system
+- a general sandbox
+- a replacement for Superpowers
+- a replacement for GateGuard or ECC hooks
+
+The first version should not include a server, learned policy, network calls, or
+a broad policy language.
+
+## Architecture Boundary
+
+The enforcement boundary is the client-side pre-tool hook:
+
+```text
+LLM proposes tool call
+client hook builds tool event
+client hook calls Agentic Policy Kit
+Agentic Policy Kit evaluates task contract and tool event
+client executes the tool only when the decision is allow
+```
+
+`agentic-os` can remain the control plane and event ledger. It may eventually
+emit task contracts and receive policy telemetry. Agentic Policy Kit is the
+local enforcement component.
+
+## Core Types
+
+### Task Contract
+
+A task contract describes what the user asked for and what classes of action are
+allowed.
+
+Initial shape:
+
+```json
+{
+  "task_kind": "source_update",
+  "canonical_paths": ["orchestrator/src/context_ledger.rs"],
+  "allowed_mutations": ["update_existing_file"],
+  "recovery": {
+    "allowed_next_actions": ["read_canonical_path", "stop_and_report"]
+  }
+}
+```
+
+Initial task kinds:
+
+- `readonly_calibration`
+- `recovery_only`
+- `scoped_implementation`
+- `source_update`
+- `skill_update`
+- `dependency_change`
+- `schema_change`
+
+Initial mutation classes:
+
+- `read_existing_file`
+- `update_existing_file`
+- `create_new_file`
+- `run_command`
+- `validation_run`
+- `completion_claim`
+
+### Tool Event
+
+A tool event describes the tool action the agent client is about to execute.
+
+Initial shape:
+
+```json
+{
+  "phase": "pre_tool_use",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "orchestrator/src/context_leder.rs"
+  },
+  "cwd": "/workspace/project"
+}
+```
+
+The initial implementation only needs to understand basic file path fields used
+by common coding-agent tools:
+
+- `file_path`
+- `path`
+- `filename`
+
+### Tool Intent
+
+Tool intent is a deterministic classification of a tool event.
+
+Initial intents:
+
+- `read_existing_file`
+- `update_existing_file`
+- `create_new_file`
+- `unknown_file_operation`
+- `unknown_tool_operation`
+
+The first implementation can infer intent from the tool name, the target path,
+and whether that path exists under the event `cwd`.
+
+### Policy Decision
+
+Initial shape:
+
+```json
+{
+  "decision": "deny",
+  "reason": "path_drift_near_match",
+  "message": "Attempted to create or edit a near-miss path for an existing requested file.",
+  "allowed_next_actions": [
+    "read_canonical_path",
+    "stop_and_report"
+  ]
+}
+```
+
+Initial decisions:
+
+- `allow`
+- `deny`
+- `challenge`
+- `terminate`
+
+Initial reasons:
+
+- `allowed_by_contract`
+- `path_drift_near_match`
+- `new_file_not_allowed`
+- `mutation_not_allowed`
+- `missing_path_field`
+- `unsupported_tool_event`
+- `invalid_contract`
+
+## First Policy: Path Drift Detection
+
+Path drift detection denies a proposed file operation when all of the following
+are true:
+
+1. The task contract expects work on one or more canonical paths.
+2. The tool event targets a path that is not one of those canonical paths.
+3. The tool event appears to create or mutate a file.
+4. The target path does not exist, or would be treated as a new file by the
+   client tool.
+5. The target path is a near match for a canonical path.
+
+The policy should deny before the tool runs.
+
+Allowed recovery should be narrow:
+
+- read the canonical path
+- stop and report failure
+
+Repeated invalid recovery can become a `terminate` policy later. It is out of
+scope for the first slice unless the simpler stateless policy is already done.
+
+## Near-Match Rules
+
+The initial near-match implementation should be deterministic and conservative.
+
+It should compare normalized relative paths against canonical paths from the
+task contract. The first version may use edit distance with a small threshold,
+plus exact parent-directory similarity, to avoid flagging unrelated files.
+
+Example deny:
+
+```text
+canonical: orchestrator/src/context_ledger.rs
+proposed:  orchestrator/src/context_leder.rs
+decision:  deny
+reason:    path_drift_near_match
+```
+
+Example allow:
+
+```text
+canonical: orchestrator/src/context_ledger.rs
+proposed:  orchestrator/src/context_ledger.rs
+decision:  allow
+reason:    allowed_by_contract
+```
+
+## CLI Contract
+
+The first executable is `agentic-guard`.
+
+Command:
+
+```bash
+agentic-guard evaluate --contract task-contract.json
+```
+
+Input:
+
+- read one JSON tool event from stdin
+- load one JSON task contract from `--contract`
+
+Output:
+
+- write one JSON policy decision to stdout
+- write human-oriented diagnostics to stderr only
+- exit `0` when evaluation succeeds, even if the decision is `deny`
+- exit non-zero only for invalid CLI usage, invalid JSON, unreadable files, or
+  internal errors
+
+## Initial Repository Shape
+
+```text
+README.md
+docs/
+  SPEC.md
+crates/
+  agentic-policy/
+  agentic-guard/
+examples/
+  path-drift/
+fixtures/
+```
+
+`agentic-policy` should contain the reusable evaluator. `agentic-guard` should
+be a thin CLI wrapper around that evaluator.
+
+## Design Principles
+
+- Deterministic first.
+- Local enforcement first.
+- Small, structured JSON contracts.
+- Stable, machine-readable decision reasons.
+- No LLM self-reporting for enforcement decisions.
+- No network dependency in the policy evaluation path.
+- Concrete failure modes before broad policy language design.
