@@ -48,10 +48,20 @@ the user's intent, and returns a deterministic decision:
 - `deny`: the action violates the contract and must not run.
 - `challenge`: the action needs explicit user or client confirmation.
 - `terminate`: the agent has violated a hard boundary and the current attempt
-  should stop.
+  stops.
 
 Every decision must include a machine-readable reason so clients can act on it,
 log it, test it, and report it upstream.
+
+See [docs/FOUNDATION.md](docs/FOUNDATION.md) for the stable project principles,
+ownership boundaries, and evolution rules.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the client,
+`agentic-os`, hook, LLM, and tool workflow on both the happy path and failure
+path.
+
+See [docs/HOOK_INTERFACES.md](docs/HOOK_INTERFACES.md) for the Rust API,
+CLI, Claude Code, Claude Agent SDK, and OpenCode hook adapter boundaries.
 
 ## First Policy
 
@@ -81,7 +91,7 @@ And a proposed tool event:
 }
 ```
 
-The policy engine should detect that:
+The policy engine detects that:
 
 - the proposed path is not the canonical path
 - the operation would create or target a new file
@@ -153,16 +163,19 @@ Examples:
 A policy decision is the result of evaluating tool intent against the task
 contract and current policy state.
 
-The decision should be small, structured, and stable enough for hooks, tests,
-telemetry, and future orchestration layers to consume.
+The decision is small, structured, and stable enough for hooks, tests,
+telemetry, and orchestration layers to consume.
 
 ## Intended Shape
 
-This repository should start small:
+This repository starts small:
 
 ```text
 README.md
 docs/
+  ARCHITECTURE.md
+  FOUNDATION.md
+  HOOK_INTERFACES.md
   SPEC.md
 crates/
   agentic-policy/
@@ -183,9 +196,11 @@ JSON object to stdout.
 
 ## Relationship To agentic-os
 
-`agentic-os` remains the control plane and event ledger. It records agent
-events, classifies requests, manages memory and context, exposes metrics, and
-can eventually emit task contracts or receive policy telemetry.
+`agentic-os` remains the model interface, router, control plane, and event
+ledger. In the primary deployment, the agent client sends model traffic to
+`agentic-os`; `agentic-os` classifies requests, manages memory and context,
+runs deterministic request checks, records events, exposes metrics, and routes
+traffic to the configured LLM provider.
 
 Agentic Policy Kit is different: it is the local enforcement component that a
 client-side hook calls before executing a proposed tool action.
@@ -193,16 +208,17 @@ client-side hook calls before executing a proposed tool action.
 The intended flow is:
 
 ```text
-agentic-os may classify request and emit task contract
-agent client runs the LLM
-LLM proposes a tool call
-client hook calls Agentic Policy Kit
+agent client sends model request to agentic-os
+agentic-os runs deterministic checks and routes to the LLM
+agentic-os returns the LLM response or proposed tool call to the client
+client pre-tool hook calls Agentic Policy Kit
 Agentic Policy Kit returns allow, deny, challenge, or terminate
-client executes the tool only if allowed
+client executes the local tool only if allowed
 policy event can be reported back to agentic-os
 ```
 
-The orchestrator can coordinate and observe. The client-side hook enforces.
+`agentic-os` coordinates and observes the model path. The client-side hook
+enforces local tool execution.
 
 ## Non-Goals
 
@@ -216,8 +232,8 @@ Agentic Policy Kit is not:
 - a remote orchestrator
 - a general sandbox
 
-It should remain a small deterministic policy layer that existing clients and
-hooks can call.
+It is a small deterministic policy layer that existing clients and hooks can
+call.
 
 ## Design Principles
 

@@ -2,9 +2,13 @@
 
 ## Status
 
-This is the initial project specification. It defines the first useful slice of
-Agentic Policy Kit: a deterministic pre-tool policy evaluator for LLM coding
-agents, implemented as a Rust library plus a small CLI.
+This is the initial project specification. It is subordinate to
+[FOUNDATION.md](FOUNDATION.md), which defines the stable principles and
+ownership boundaries for the project.
+
+This spec defines the first useful slice of Agentic Policy Kit: a deterministic
+pre-tool policy evaluator for LLM coding agents, implemented as a Rust library
+plus a small CLI.
 
 The first policy is intentionally narrow: detect path drift before a proposed
 tool call can create or mutate the wrong file.
@@ -29,7 +33,7 @@ The policy runtime exists to stop that action before filesystem mutation.
 
 ## Goal
 
-Agentic Policy Kit should provide deterministic, local, hook-compatible policy
+Agentic Policy Kit provides deterministic, local, hook-compatible policy
 evaluation for proposed agent tool actions.
 
 Given:
@@ -59,24 +63,37 @@ Agentic Policy Kit is not:
 - a replacement for Superpowers
 - a replacement for GateGuard or ECC hooks
 
-The first version should not include a server, learned policy, network calls, or
-a broad policy language.
+The first version does not include a server, learned policy, network calls, or a
+broad policy language.
 
 ## Architecture Boundary
 
-The enforcement boundary is the client-side pre-tool hook:
+The v0 reference deployment sends model traffic from the agent client to
+`agentic-os`. `agentic-os` routes that traffic to the configured LLM while
+running its own deterministic request checks and context logic.
+
+Agentic Policy Kit's enforcement boundary is the client-side pre-tool hook:
 
 ```text
-LLM proposes tool call
+client sends model request to agentic-os
+agentic-os routes request to LLM
+agentic-os returns LLM tool call to client
 client hook builds tool event
 client hook calls Agentic Policy Kit
 Agentic Policy Kit evaluates task contract and tool event
 client executes the tool only when the decision is allow
 ```
 
-`agentic-os` can remain the control plane and event ledger. It may eventually
-emit task contracts and receive policy telemetry. Agentic Policy Kit is the
-local enforcement component.
+`agentic-os` remains the model interface, control plane, and event ledger.
+Agentic Policy Kit is the local enforcement component that prevents unsafe tool
+execution after a model response and before local mutation.
+
+The workflow is diagrammed in [ARCHITECTURE.md](ARCHITECTURE.md), including the
+pre-model preparation hook, pre-tool enforcement hook, post-tool observation
+hook, happy path, and failure path.
+
+Host hook adapter boundaries are defined in
+[HOOK_INTERFACES.md](HOOK_INTERFACES.md).
 
 ## Core Types
 
@@ -201,9 +218,9 @@ are true:
    client tool.
 5. The target path is a near match for a canonical path.
 
-The policy should deny before the tool runs.
+The policy denies before the tool runs.
 
-Allowed recovery should be narrow:
+Allowed recovery is narrow:
 
 - read the canonical path
 - stop and report failure
@@ -213,11 +230,11 @@ scope for the first slice unless the simpler stateless policy is already done.
 
 ## Near-Match Rules
 
-The initial near-match implementation should be deterministic and conservative.
+The initial near-match implementation is deterministic and conservative.
 
-It should compare normalized relative paths against canonical paths from the
-task contract. The first version may use edit distance with a small threshold,
-plus exact parent-directory similarity, to avoid flagging unrelated files.
+It compares normalized relative paths against canonical paths from the task
+contract. The first version may use edit distance with a small threshold, plus
+exact parent-directory similarity, to avoid flagging unrelated files.
 
 Example deny:
 
@@ -265,6 +282,9 @@ Output:
 ```text
 README.md
 docs/
+  ARCHITECTURE.md
+  FOUNDATION.md
+  HOOK_INTERFACES.md
   SPEC.md
 crates/
   agentic-policy/
@@ -274,8 +294,8 @@ examples/
 fixtures/
 ```
 
-`agentic-policy` should contain the reusable evaluator. `agentic-guard` should
-be a thin CLI wrapper around that evaluator.
+`agentic-policy` contains the reusable evaluator. `agentic-guard` is a thin CLI
+wrapper around that evaluator.
 
 ## Design Principles
 
