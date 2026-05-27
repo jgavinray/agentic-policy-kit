@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "task_kind": "source_update",
+  "canonical_paths": ["orchestrator/src/context_ledger.rs"],
+  "allowed_mutations": ["update_existing_file"],
+  "recovery": {
+    "allowed_next_actions": ["read_canonical_path", "stop_and_report"]
+  }
+}

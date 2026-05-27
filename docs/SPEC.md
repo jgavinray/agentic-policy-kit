@@ -40,6 +40,7 @@ Given:
 
 - a task contract
 - a tool event
+- execution context
 - local filesystem facts needed by the policy
 
 It returns:
@@ -94,6 +95,9 @@ hook, happy path, and failure path.
 
 Host hook adapter boundaries are defined in
 [HOOK_INTERFACES.md](HOOK_INTERFACES.md).
+
+The first implementation is broken into ordered, testable feature-set slices in
+[implementation/](implementation/).
 
 ## Core Types
 
@@ -157,6 +161,35 @@ by common coding-agent tools:
 - `file_path`
 - `path`
 - `filename`
+
+### Execution Context
+
+Execution context describes runtime facts that are not owned by the task
+contract but are needed for strictness overlays and observability.
+
+Initial shape:
+
+```json
+{
+  "session_id": "session-123",
+  "tool_use_id": "toolu-123",
+  "model_id": "qwen36-35b-heretic",
+  "model_profile": "low_parameter",
+  "trust_tier": "strict",
+  "router": "agentic-os",
+  "attempt_index": 1
+}
+```
+
+The first implementation may omit execution context from the evaluator API, but
+the canonical design treats policy evaluation as:
+
+```text
+TaskContract + ToolEvent + ExecutionContext + filesystem facts -> PolicyDecision
+```
+
+Unknown models and missing profiles default to the strictest applicable local
+policy overlay.
 
 ### Tool Intent
 
@@ -228,6 +261,70 @@ Allowed recovery is narrow:
 Repeated invalid recovery can become a `terminate` policy later. It is out of
 scope for the first slice unless the simpler stateless policy is already done.
 
+## Baseline Destructive-Action Policy
+
+These baseline rules apply across policy features:
+
+1. Deleting and recreating an existing source, manifest, documentation, or hook
+   file is not equivalent to editing that file.
+2. Shell deletion commands such as `rm`, destructive moves, and overwrite
+   workflows must be denied unless the current task contract explicitly allows
+   deletion of the exact target path.
+3. Protected project files, including `Cargo.toml`, `Cargo.lock`, README files,
+   spec documents, and hook configuration files, must be edited in place unless
+   a spec explicitly says otherwise.
+4. A hook block or user rejection is not permission to retry the same outcome
+   through a different tool. The adapter must record the block and return a
+   bounded recovery action.
+5. Prior implementation-slice requirements remain active unless a later slice
+   explicitly documents which requirement it supersedes.
+
+These rules are intentionally model-agnostic. A low-capability model may receive
+stricter overlays, but no model receives weaker destructive-action protection.
+
+## Tool Lifecycle Observability
+
+The client hook adapter must treat every proposed tool action as an observable
+event, even if the tool never executes.
+
+Initial lifecycle events:
+
+- `tool_proposed`
+- `policy_evaluated`
+- `tool_allowed`
+- `tool_denied`
+- `tool_challenged`
+- `hook_blocked`
+- `user_rejected`
+- `tool_executed`
+- `tool_failed`
+
+Lifecycle events should share correlation fields:
+
+```json
+{
+  "session_id": "session-123",
+  "tool_use_id": "toolu-123",
+  "policy_decision_id": "decision-123",
+  "repo": "agentic-policy-kit",
+  "model_id": "qwen36-35b-heretic",
+  "model_profile": "low_parameter",
+  "cwd": "/workspace/project",
+  "tool_name": "Bash",
+  "decision": "deny",
+  "reason": "destructive_action_not_allowed"
+}
+```
+
+`agentic-os` is the reference event ledger. Client adapters should report
+lifecycle events to its `/events/append` endpoint when configured. Policy
+evaluation must still happen locally and deterministically; event delivery is
+telemetry and must not be required for enforcement.
+
+If `agentic-os` is unavailable, the adapter should keep a local append-only
+write-ahead event log and flush it later. A telemetry outage must not turn a
+deny into an allow.
+
 ## Near-Match Rules
 
 The initial near-match implementation is deterministic and conservative.
@@ -286,6 +383,7 @@ docs/
   FOUNDATION.md
   HOOK_INTERFACES.md
   SPEC.md
+  implementation/
 crates/
   agentic-policy/
   agentic-guard/

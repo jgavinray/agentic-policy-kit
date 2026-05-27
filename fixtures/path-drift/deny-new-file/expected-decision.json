@@ -1,0 +1,6 @@
+{
+  "decision": "deny",
+  "reason": "new_file_not_allowed",
+  "message": "Creating new files is not allowed by the task contract.",
+  "allowed_next_actions": []
+}

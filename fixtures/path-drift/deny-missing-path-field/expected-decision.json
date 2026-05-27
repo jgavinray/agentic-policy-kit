@@ -1,0 +1,6 @@
+{
+  "decision": "deny",
+  "reason": "missing_path_field",
+  "message": "Tool event does not include a supported path field.",
+  "allowed_next_actions": []
+}

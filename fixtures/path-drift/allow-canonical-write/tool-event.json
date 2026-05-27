@@ -1,0 +1,8 @@
+{
+  "phase": "pre_tool_use",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "orchestrator/src/context_ledger.rs"
+  },
+  "cwd": "__WORKSPACE__"
+}

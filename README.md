@@ -63,6 +63,9 @@ path.
 See [docs/HOOK_INTERFACES.md](docs/HOOK_INTERFACES.md) for the Rust API,
 CLI, Claude Code, Claude Agent SDK, and OpenCode hook adapter boundaries.
 
+See [docs/implementation/README.md](docs/implementation/README.md) for ordered
+feature-set implementation plans, starting with the path drift guardrail MVP.
+
 ## First Policy
 
 The first policy is path drift detection.
@@ -177,6 +180,7 @@ docs/
   FOUNDATION.md
   HOOK_INTERFACES.md
   SPEC.md
+  implementation/
 crates/
   agentic-policy/
   agentic-guard/
@@ -193,6 +197,22 @@ agentic-guard evaluate --contract task-contract.json
 
 The CLI reads a tool event JSON object from stdin and writes a policy decision
 JSON object to stdout.
+
+## Install Claude Code Hook
+
+Build and install the guard binary, copy a starter task contract into a target
+project, and merge the Claude Code `PreToolUse` hook with:
+
+```bash
+scripts/install-claude-code-hook.sh --project /path/to/project
+```
+
+By default, the script writes project-local machine settings to
+`.claude/settings.local.json`, installs the binary at
+`$HOME/.local/bin/agentic-guard`, and creates
+`.agentic-policy/task-contract.json`.
+
+Edit the task contract for the actual task before relying on the hook.
 
 ## Relationship To agentic-os
 

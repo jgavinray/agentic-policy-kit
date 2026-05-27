@@ -1,0 +1,6 @@
+{
+  "decision": "allow",
+  "reason": "allowed_by_contract",
+  "message": "Allowed by contract.",
+  "allowed_next_actions": []
+}

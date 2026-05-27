@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/agentic-policy",
+    "crates/agentic-guard",
+]

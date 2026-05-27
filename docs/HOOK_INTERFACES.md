@@ -16,8 +16,10 @@ expected hook response.
 host hook payload
   -> host adapter
   -> canonical ToolEvent
+  -> canonical ExecutionContext
   -> agentic-policy Rust evaluator
   -> canonical PolicyDecision
+  -> optional agentic-os event append
   -> host adapter
   -> host hook response
 ```
@@ -47,6 +49,21 @@ pub fn evaluate(contract: &TaskContract, event: &ToolEvent) -> PolicyDecision;
 
 The API is independent of any one hook host. Host-specific fields are normalized
 before calling the evaluator.
+
+The long-term API may also accept `ExecutionContext`:
+
+```rust
+pub fn evaluate(
+    contract: &TaskContract,
+    event: &ToolEvent,
+    context: &ExecutionContext,
+) -> PolicyDecision;
+```
+
+Execution context carries runtime facts such as model identifier, model profile,
+trust tier, session identifier, tool-use identifier, attempt index, and router.
+It may select stricter policy overlays, but it must not relax baseline safety
+rules.
 
 ## Canonical CLI
 
@@ -92,10 +109,68 @@ These commands:
 
 1. read the host hook payload from stdin
 2. convert it to a canonical `ToolEvent`
-3. call the Rust evaluator
-4. convert the canonical `PolicyDecision` to the host hook response
+3. derive canonical `ExecutionContext` where the host provides enough data
+4. call the Rust evaluator
+5. append lifecycle events to `agentic-os` when telemetry is configured
+6. convert the canonical `PolicyDecision` to the host hook response
 
 Host adapters contain protocol mapping only. They must not implement policy.
+
+## Event Reporting Contract
+
+The hook adapter is responsible for reporting what happened at the client
+execution boundary. A proposed tool action must be observable even when the tool
+never executes.
+
+Lifecycle event names:
+
+- `tool_proposed`
+- `policy_evaluated`
+- `tool_allowed`
+- `tool_denied`
+- `tool_challenged`
+- `hook_blocked`
+- `user_rejected`
+- `tool_executed`
+- `tool_failed`
+
+When configured, adapters report lifecycle events to the `agentic-os`
+`/events/append` endpoint. The reference base URL is environment-driven, for
+example:
+
+```bash
+AGENTIC_OS_BASE_URL=http://hyper01:8088
+```
+
+Event delivery is telemetry. The policy decision must remain local and
+deterministic if `agentic-os` is unavailable.
+
+If delivery fails, adapters should append the same event to a local write-ahead
+JSONL log and flush it later. The log must be append-only. A telemetry failure
+must not convert a `deny` decision into `allow`.
+
+Minimum correlation fields:
+
+```json
+{
+  "session_id": "session-123",
+  "tool_use_id": "toolu-123",
+  "policy_decision_id": "decision-123",
+  "repo": "agentic-policy-kit",
+  "model_id": "qwen36-35b-heretic",
+  "model_profile": "low_parameter",
+  "trust_tier": "strict",
+  "router": "agentic-os",
+  "cwd": "/workspace/project",
+  "tool_name": "Bash",
+  "decision": "deny",
+  "reason": "destructive_action_not_allowed"
+}
+```
+
+Adapters should redact secrets before reporting events. They should preserve
+tool path fields and command shape because those facts are necessary for
+auditing policy decisions.
 
 ## Claude Code Filesystem Hook
 

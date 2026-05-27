@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "path_drift_near_match: Attempted to create or edit a near-miss path for an existing requested file."
+  }
+}

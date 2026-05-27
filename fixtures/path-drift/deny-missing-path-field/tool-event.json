@@ -1,0 +1,8 @@
+{
+  "phase": "pre_tool_use",
+  "tool_name": "Write",
+  "tool_input": {
+    "content": "pub fn context_ledger() {}\n"
+  },
+  "cwd": "__WORKSPACE__"
+}

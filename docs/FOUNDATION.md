@@ -89,6 +89,26 @@ These invariants define the product.
     Moving public documentation URLs are useful for readers, but not sufficient
     as implementation references.
 
+11. **A proposed action is observable even when it never executes.**
+    Tool proposals, policy decisions, hook blocks, user rejections, execution
+    failures, and successful executions are distinct events. A tool action does
+    not need to mutate local state before it becomes worth recording.
+
+12. **Delete-to-edit is not a neutral edit strategy.**
+    Deleting and recreating an existing source, manifest, documentation, or
+    hook file is a destructive operation. It must be denied unless the current
+    task contract explicitly allows deletion of that exact file.
+
+13. **Implementation slices are cumulative.**
+    A later implementation slice inherits all prior file-shape, public API, and
+    acceptance requirements unless the later slice explicitly documents a
+    supersession.
+
+14. **Model capability can change strictness, not core safety.**
+    Baseline safety policies apply to every model. Model identity, model
+    profile, trust tier, task risk, and attempt count may select stricter
+    overlays, but they must not relax destructive-action protections.
+
 ## Ownership Boundaries
 
 ### agentic-os Owns The Model Path
@@ -111,6 +131,7 @@ not execute local filesystem tools in the reference integration.
 Agentic Policy Kit owns:
 
 - parsing canonical task contracts
+- parsing canonical execution context
 - parsing canonical tool events
 - normalizing local paths
 - classifying local tool intent
@@ -151,6 +172,15 @@ A structured record of the local tool action the client is about to execute.
 
 The tool event is built by the client hook after a model response and before
 local tool execution.
+
+### Execution Context
+
+A structured record of runtime facts that are not part of the user's task but
+may affect policy strictness or observability, such as model identifier, model
+profile, trust tier, session identifier, attempt index, and router.
+
+Execution context can select stricter policy overlays. It must not weaken the
+baseline safety invariants.
 
 ### Tool Intent
 
@@ -211,4 +241,5 @@ version bump and documentation updates.
 - `ARCHITECTURE.md` diagrams the reference workflow.
 - `HOOK_INTERFACES.md` defines host adapter boundaries and pinned external
   references.
+- `implementation/` breaks feature sets into ordered, testable slices.
 - `README.md` explains the project at a high level.

@@ -1,0 +1,6 @@
+{
+  "decision": "deny",
+  "reason": "path_drift_near_match",
+  "message": "Attempted to create or edit a near-miss path for an existing requested file.",
+  "allowed_next_actions": ["read_canonical_path", "stop_and_report"]
+}
